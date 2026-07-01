@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>The Desk — Planner</title>
+<link rel="icon" href="data:,">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+  * { box-sizing: border-box; }
+  html, body, #root { margin: 0; padding: 0; min-height: 100vh; background: #12161D; }
+  button, input, textarea { font-family: inherit; }
+  input:focus, textarea:focus { outline: none; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<script type="text/babel" data-type="module">
+const { useState, useEffect, useCallback, useMemo } = React;
+
+const COLORS = {
+  bg: "#12161D", surface: "#1B212B", surface2: "#232B37", border: "#313B49",
+  text: "#ECEEF2", textDim: "#8891A0",
+  amber: "#E8A33D", amberDim: "#3A3323",
+  teal: "#4FD1C5", tealDim: "#1C3634",
+  coral: "#E8735A", coralDim: "#3A2621",
+};
+
+const STORAGE_KEY = "the-desk-planner-v1";
+const WEEKDAYS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+
+function pad(n){ return String(n).padStart(2,"0"); }
+function dateKey(d){ return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
+function todayKey(){ return dateKey(new Date()); }
+function uid(){ return Math.random().toString(36).slice(2,10); }
+function startOfWeekMonday(d){ const date=new Date(d); const day=(date.getDay()+6)%7; date.setDate(date.getDate()-day); date.setHours(0,0,0,0); return date; }
+
+const DEFAULT_DATA = { events: {}, tasks: [], notes: [], habits: [] };
+
+// --- tiny inline icon set (no external icon lib needed) ---
+const Icon = {
+  Plus: (p) => <svg width={p.size||15} height={p.size||15} viewBox="0 0 24 24" fill="none" stroke={p.color||"currentColor"} strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>,
+  X: (p) => <svg width={p.size||14} height={p.size||14} viewBox="0 0 24 24" fill="none" stroke={p.color||"currentColor"} strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>,
+  ChevLeft: (p) => <svg width={p.size||16} height={p.size||16} viewBox="0 0 24 24" fill="none" stroke={p.color||"currentColor"} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>,
+  ChevRight: (p) => <svg width={p.size||16} height={p.size||16} viewBox="0 0 24 24" fill="none" stroke={p.color||"currentColor"} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>,
+  Trash: (p) => <svg width={p.size||14} height={p.size||14} viewBox="0 0 24 24" fill="none" stroke={p.color||"currentColor"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>,
+  Circle: (p) => <svg width={p.size||18} height={p.size||18} viewBox="0 0 24 24" fill="none" stroke={p.color||"currentColor"} strokeWidth="2"><circle cx="12" cy="12" r="9"/></svg>,
+  CheckCircle: (p) => <svg width={p.size||18} height={p.size||18} viewBox="0 0 24 24" fill="none" stroke={p.color||"currentColor"} strokeWidth="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>,
+  Calendar: (p) => <svg width={p.size||15} height={p.size||15} viewBox="0 0 24 24" fill="none" stroke={p.color||"currentColor"} strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>,
+  Check: (p) => <svg width={p.size||15} height={p.size||15} viewBox="0 0 24 24" fill="none" stroke={p.color||"currentColor"} strokeWidth="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>,
+  Note: (p) => <svg width={p.size||15} height={p.size||15} viewBox="0 0 24 24" fill="none" stroke={p.color||"currentColor"} strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>,
+  Flame: (p) => <svg width={p.size||15} height={p.size||15} viewBox="0 0 24 24" fill="none" stroke={p.color||"currentColor"} strokeWidth="2"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>,
+};
+
+function App(){
+  const [data, setData] = useState(DEFAULT_DATA);
+  const [loaded, setLoaded] = useState(false);
+  const [tab, setTab] = useState("calendar");
+  const [saveState, setSaveState] = useState("idle");
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) setData({ ...DEFAULT_DATA, ...JSON.parse(raw) });
+    } catch(e) {}
+    setLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!loaded) return;
+    setSaveState("saving");
+    const t = setTimeout(() => {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); setSaveState("saved"); }
+      catch(e) { setSaveState("idle"); }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [data, loaded]);
+
+  const update = (fn) => setData(prev => fn(JSON.parse(JSON.stringify(prev))));
+
+  const tabs = [
+    { id: "calendar", label: "Calendar", icon: Icon.Calendar, accent: COLORS.amber },
+    { id: "tasks", label: "Tasks", icon: Icon.Check, accent: COLORS.coral },
+    { id: "notes", label: "Notes", icon: Icon.Note, accent: COLORS.teal },
+    { id: "habits", label: "Habits", icon: Icon.Flame, accent: COLORS.amber },
+  ];
+
+  if (!loaded) return <div style={{background:COLORS.bg,minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",color:COLORS.textDim,fontFamily:"Inter, sans-serif"}}>Loading your planner…</div>;
+
+  return (
+    <div style={{ background: COLORS.bg, minHeight: "100vh", fontFamily: "Inter, sans-serif", color: COLORS.text, paddingBottom: 32 }}>
+      <div style={{ padding: "28px 28px 0", display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+        <div>
+          <h1 style={{ fontFamily: "Fraunces, serif", fontWeight: 600, fontSize: 30, margin: 0, letterSpacing: "-0.01em" }}>The Desk</h1>
+          <p style={{ color: COLORS.textDim, fontSize: 13, margin: "4px 0 0", fontFamily: "'JetBrains Mono', monospace" }}>
+            {new Date().toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" })}
+          </p>
+        </div>
+        <div style={{ fontSize: 11, color: COLORS.textDim, fontFamily: "'JetBrains Mono', monospace", display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ width: 6, height: 6, borderRadius: "50%", background: saveState === "saving" ? COLORS.amber : COLORS.teal, display: "inline-block" }} />
+          {saveState === "saving" ? "saving…" : "saved locally"}
+        </div>
+      </div>
+
+      <div style={{ display: "flex", gap: 4, padding: "22px 24px 0", borderBottom: `2px solid ${COLORS.border}` }}>
+        {tabs.map(t => {
+          const active = tab === t.id; const IconC = t.icon;
+          return (
+            <button key={t.id} onClick={() => setTab(t.id)} style={{
+              display: "flex", alignItems: "center", gap: 8, padding: "10px 20px 12px",
+              background: active ? COLORS.surface : "transparent", border: "none",
+              borderTop: active ? `2px solid ${t.accent}` : "2px solid transparent",
+              borderLeft: active ? `1px solid ${COLORS.border}` : "1px solid transparent",
+              borderRight: active ? `1px solid ${COLORS.border}` : "1px solid transparent",
+              clipPath: "polygon(6% 0%, 94% 0%, 100% 100%, 0% 100%)",
+              color: active ? COLORS.text : COLORS.textDim, fontWeight: 600, fontSize: 13,
+              cursor: "pointer", marginBottom: -2,
+            }}>
+              <IconC size={15} color={active ? t.accent : COLORS.textDim} />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div style={{ padding: "28px 24px 0", background: COLORS.surface, minHeight: 480 }}>
+        {tab === "calendar" && <CalendarView data={data} update={update} />}
+        {tab === "tasks" && <TasksView data={data} update={update} />}
+        {tab === "notes" && <NotesView data={data} update={update} />}
+        {tab === "habits" && <HabitsView data={data} update={update} />}
+      </div>
+    </div>
+  );
+}
+
+function CalendarView({ data, update }){
+  const [cursor, setCursor] = useState(() => { const d = new Date(); d.setDate(1); return d; });
+  const [selected, setSelected] = useState(todayKey());
+  const [draftTitle, setDraftTitle] = useState("");
+  const [draftTime, setDraftTime] = useState("");
+  const year = cursor.getFullYear(); const month = cursor.getMonth();
+
+  const cells = useMemo(() => {
+    const first = new Date(year, month, 1);
+    const startOffset = (first.getDay() + 6) % 7;
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const arr = [];
+    for (let i=0;i<startOffset;i++) arr.push(null);
+    for (let d=1;d<=daysInMonth;d++) arr.push(new Date(year, month, d));
+    return arr;
+  }, [year, month]);
+
+  const addEvent = () => {
+    if (!draftTitle.trim()) return;
+    update(prev => {
+      if (!prev.events[selected]) prev.events[selected] = [];
+      prev.events[selected].push({ id: uid(), title: draftTitle.trim(), time: draftTime });
+      prev.events[selected].sort((a,b) => (a.time||"99").localeCompare(b.time||"99"));
+      return prev;
+    });
+    setDraftTitle(""); setDraftTime("");
+  };
+  const removeEvent = (id) => update(prev => {
+    prev.events[selected] = (prev.events[selected]||[]).filter(e => e.id !== id);
+    if (prev.events[selected].length === 0) delete prev.events[selected];
+    return prev;
+  });
+
+  const selDate = new Date(selected + "T00:00:00");
+  const selEvents = data.events[selected] || [];
+
+  return (
+    <div style={{ display: "flex", gap: 28, flexWrap: "wrap" }}>
+      <div style={{ flex: "1 1 420px", minWidth: 320 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
+          <button onClick={() => setCursor(new Date(year, month-1, 1))} style={iconBtnStyle}><Icon.ChevLeft color={COLORS.textDim} /></button>
+          <div style={{ fontFamily: "Fraunces, serif", fontSize: 19, fontWeight: 600 }}>{MONTHS[month]} <span style={{color:COLORS.textDim,fontWeight:500}}>{year}</span></div>
+          <button onClick={() => setCursor(new Date(year, month+1, 1))} style={iconBtnStyle}><Icon.ChevRight color={COLORS.textDim} /></button>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6, marginBottom: 6 }}>
+          {WEEKDAYS.map(w => <div key={w} style={{ textAlign: "center", fontSize: 11, color: COLORS.textDim, fontFamily: "'JetBrains Mono', monospace" }}>{w}</div>)}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6 }}>
+          {cells.map((d,i) => {
+            if (!d) return <div key={i} />;
+            const key = dateKey(d); const isToday = key === todayKey(); const isSel = key === selected;
+            const count = (data.events[key]||[]).length;
+            return (
+              <button key={i} onClick={() => setSelected(key)} style={{
+                aspectRatio: "1", borderRadius: 8,
+                border: isSel ? `1.5px solid ${COLORS.amber}` : `1px solid ${COLORS.border}`,
+                background: isSel ? COLORS.amberDim : COLORS.surface2,
+                color: isToday ? COLORS.amber : COLORS.text, cursor: "pointer",
+                display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3,
+                fontFamily: "'JetBrains Mono', monospace", fontSize: 13, fontWeight: isToday ? 700 : 500, position: "relative",
+              }}>
+                {d.getDate()}
+                {count > 0 && <span style={{ width: 4, height: 4, borderRadius: "50%", background: COLORS.amber, position: "absolute", bottom: 6 }} />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div style={{ flex: "1 1 260px", minWidth: 260, borderLeft: `1px solid ${COLORS.border}`, paddingLeft: 28 }}>
+        <div style={{ fontFamily: "Fraunces, serif", fontSize: 17, fontWeight: 600, marginBottom: 2 }}>{selDate.toLocaleDateString(undefined,{weekday:"long"})}</div>
+        <div style={{ color: COLORS.textDim, fontSize: 13, marginBottom: 18, fontFamily: "'JetBrains Mono', monospace" }}>{selDate.toLocaleDateString(undefined,{month:"long",day:"numeric",year:"numeric"})}</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 18 }}>
+          {selEvents.length === 0 && <div style={{ color: COLORS.textDim, fontSize: 13 }}>Nothing on the books yet.</div>}
+          {selEvents.map(e => (
+            <div key={e.id} style={{ display: "flex", alignItems: "center", gap: 10, background: COLORS.surface2, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: "9px 12px" }}>
+              {e.time && <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, color: COLORS.amber, minWidth: 44 }}>{e.time}</span>}
+              <span style={{ flex: 1, fontSize: 14 }}>{e.title}</span>
+              <button onClick={() => removeEvent(e.id)} style={{ background: "none", border: "none", cursor: "pointer", padding: 2 }}><Icon.X color={COLORS.textDim} /></button>
+            </div>
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <input value={draftTitle} onChange={e => setDraftTitle(e.target.value)} onKeyDown={e => e.key==="Enter" && addEvent()} placeholder="Add an event…" style={{...inputStyle, flex: 1}} />
+          <input type="time" value={draftTime} onChange={e => setDraftTime(e.target.value)} style={{...inputStyle, width: 110}} />
+          <button onClick={addEvent} style={primaryBtnStyle(COLORS.amber)}><Icon.Plus /></button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TasksView({ data, update }){
+  const [text, setText] = useState("");
+  const [filter, setFilter] = useState("all");
+  const add = () => { if (!text.trim()) return; update(prev => { prev.tasks.unshift({ id: uid(), text: text.trim(), done: false, created: Date.now() }); return prev; }); setText(""); };
+  const toggle = (id) => update(prev => { const t = prev.tasks.find(x => x.id === id); if (t) t.done = !t.done; return prev; });
+  const remove = (id) => update(prev => { prev.tasks = prev.tasks.filter(x => x.id !== id); return prev; });
+  const visible = data.tasks.filter(t => filter === "all" ? true : filter === "active" ? !t.done : t.done);
+  const remaining = data.tasks.filter(t => !t.done).length;
+
+  return (
+    <div style={{ maxWidth: 560 }}>
+      <div style={{ display: "flex", gap: 8, marginBottom: 18 }}>
+        <input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key==="Enter" && add()} placeholder="What needs doing?" style={{...inputStyle, flex: 1}} />
+        <button onClick={add} style={primaryBtnStyle(COLORS.coral)}><Icon.Plus /></button>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+        <div style={{ display: "flex", gap: 4 }}>
+          {["all","active","done"].map(f => (
+            <button key={f} onClick={() => setFilter(f)} style={{
+              background: filter===f ? COLORS.coralDim : "transparent", color: filter===f ? COLORS.coral : COLORS.textDim,
+              border: `1px solid ${filter===f ? COLORS.coral : COLORS.border}`, borderRadius: 6, padding: "5px 12px",
+              fontSize: 12, fontWeight: 600, cursor: "pointer", textTransform: "capitalize" }}>{f}</button>
+          ))}
+        </div>
+        <span style={{ fontSize: 12, color: COLORS.textDim, fontFamily: "'JetBrains Mono', monospace" }}>{remaining} left</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {visible.length === 0 && <div style={{ color: COLORS.textDim, fontSize: 13 }}>Nothing here.</div>}
+        {visible.map(t => (
+          <div key={t.id} style={{ display: "flex", alignItems: "center", gap: 10, background: COLORS.surface2, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: "10px 12px" }}>
+            <button onClick={() => toggle(t.id)} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, display: "flex" }}>
+              {t.done ? <Icon.CheckCircle color={COLORS.coral} /> : <Icon.Circle color={COLORS.textDim} />}
+            </button>
+            <span style={{ flex: 1, fontSize: 14, textDecoration: t.done ? "line-through" : "none", color: t.done ? COLORS.textDim : COLORS.text }}>{t.text}</span>
+            <button onClick={() => remove(t.id)} style={{ background: "none", border: "none", cursor: "pointer" }}><Icon.Trash color={COLORS.textDim} /></button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function NotesView({ data, update }){
+  const [activeId, setActiveId] = useState(data.notes[0]?.id || null);
+  const active = data.notes.find(n => n.id === activeId) || null;
+  const addNote = () => { const n = { id: uid(), title: "Untitled note", body: "", updated: Date.now() }; update(prev => { prev.notes.unshift(n); return prev; }); setActiveId(n.id); };
+  const removeNote = (id) => { update(prev => { prev.notes = prev.notes.filter(n => n.id !== id); return prev; }); if (activeId === id) setActiveId(null); };
+  const editNote = (id, field, value) => update(prev => { const n = prev.notes.find(x => x.id === id); if (n) { n[field] = value; n.updated = Date.now(); } return prev; });
+
+  return (
+    <div style={{ display: "flex", minHeight: 420, border: `1px solid ${COLORS.border}`, borderRadius: 10, overflow: "hidden" }}>
+      <div style={{ width: 220, borderRight: `1px solid ${COLORS.border}`, display: "flex", flexDirection: "column" }}>
+        <button onClick={addNote} style={{ margin: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, ...primaryBtnStyle(COLORS.teal), width: "auto" }}>
+          <Icon.Plus size={14} /><span style={{ fontSize: 13 }}>New note</span>
+        </button>
+        <div style={{ overflowY: "auto", flex: 1 }}>
+          {data.notes.length === 0 && <div style={{ padding: "0 16px", color: COLORS.textDim, fontSize: 12 }}>No notes yet.</div>}
+          {data.notes.map(n => (
+            <div key={n.id} onClick={() => setActiveId(n.id)} style={{
+              padding: "10px 16px", cursor: "pointer",
+              background: n.id === activeId ? COLORS.tealDim : "transparent",
+              borderLeft: n.id === activeId ? `2px solid ${COLORS.teal}` : "2px solid transparent" }}>
+              <div style={{ fontSize: 13, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{n.title || "Untitled note"}</div>
+              <div style={{ fontSize: 11, color: COLORS.textDim, marginTop: 2 }}>{new Date(n.updated).toLocaleDateString()}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div style={{ flex: 1, padding: 20, display: "flex", flexDirection: "column" }}>
+        {!active ? <div style={{ color: COLORS.textDim, fontSize: 13, margin: "auto" }}>Select or create a note.</div> : (
+          <>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <input value={active.title} onChange={e => editNote(active.id, "title", e.target.value)} style={{ background: "transparent", border: "none", color: COLORS.text, fontFamily: "Fraunces, serif", fontSize: 20, fontWeight: 600, flex: 1 }} />
+              <button onClick={() => removeNote(active.id)} style={{ background: "none", border: "none", cursor: "pointer" }}><Icon.Trash size={15} color={COLORS.textDim} /></button>
+            </div>
+            <textarea value={active.body} onChange={e => editNote(active.id, "body", e.target.value)} placeholder="Start writing…" style={{ flex: 1, background: "transparent", border: "none", resize: "none", color: COLORS.text, fontSize: 14, lineHeight: 1.6 }} />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function HabitsView({ data, update }){
+  const [name, setName] = useState("");
+  const weekStart = startOfWeekMonday(new Date());
+  const days = useMemo(() => Array.from({length:7}, (_,i) => { const d = new Date(weekStart); d.setDate(d.getDate()+i); return d; }), [weekStart]);
+  const addHabit = () => { if (!name.trim()) return; update(prev => { prev.habits.push({ id: uid(), name: name.trim(), doneDates: [] }); return prev; }); setName(""); };
+  const removeHabit = (id) => update(prev => { prev.habits = prev.habits.filter(h => h.id !== id); return prev; });
+  const toggleDay = (id, key) => update(prev => { const h = prev.habits.find(x => x.id === id); if (!h) return prev; h.doneDates = h.doneDates.includes(key) ? h.doneDates.filter(d => d !== key) : [...h.doneDates, key]; return prev; });
+
+  return (
+    <div style={{ maxWidth: 640 }}>
+      <div style={{ display: "flex", gap: 8, marginBottom: 22 }}>
+        <input value={name} onChange={e => setName(e.target.value)} onKeyDown={e => e.key==="Enter" && addHabit()} placeholder="Track a new habit…" style={{...inputStyle, flex: 1}} />
+        <button onClick={addHabit} style={primaryBtnStyle(COLORS.amber)}><Icon.Plus /></button>
+      </div>
+      {data.habits.length === 0 ? <div style={{ color: COLORS.textDim, fontSize: 13 }}>No habits yet — add one above to start your streak.</div> : (
+        <div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr repeat(7, 34px) 28px", gap: 8, marginBottom: 10 }}>
+            <div />
+            {days.map((d,i) => <div key={i} style={{ textAlign: "center", fontSize: 10, color: COLORS.textDim, fontFamily: "'JetBrains Mono', monospace" }}>{WEEKDAYS[i][0]}</div>)}
+            <div />
+          </div>
+          {data.habits.map(h => {
+            const streak = h.doneDates.length;
+            return (
+              <div key={h.id} style={{ display: "grid", gridTemplateColumns: "1fr repeat(7, 34px) 28px", gap: 8, alignItems: "center", padding: "8px 0", borderTop: `1px solid ${COLORS.border}` }}>
+                <div style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>{h.name}{streak > 0 && <span style={{ fontSize: 10, color: COLORS.amber, fontFamily: "'JetBrains Mono', monospace" }}>· {streak}</span>}</div>
+                {days.map((d,i) => {
+                  const key = dateKey(d); const done = h.doneDates.includes(key); const future = d > new Date();
+                  return <button key={i} disabled={future} onClick={() => toggleDay(h.id, key)} style={{
+                    width: 26, height: 26, borderRadius: "50%",
+                    border: `1px solid ${done ? COLORS.amber : COLORS.border}`,
+                    background: done ? COLORS.amber : "transparent",
+                    cursor: future ? "default" : "pointer", opacity: future ? 0.3 : 1, margin: "0 auto" }} />;
+                })}
+                <button onClick={() => removeHabit(h.id)} style={{ background: "none", border: "none", cursor: "pointer" }}><Icon.Trash size={13} color={COLORS.textDim} /></button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const inputStyle = { background: COLORS.surface2, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: "9px 12px", color: COLORS.text, fontSize: 14 };
+const iconBtnStyle = { background: COLORS.surface2, border: `1px solid ${COLORS.border}`, borderRadius: 6, padding: 6, cursor: "pointer", display: "flex" };
+function primaryBtnStyle(accent){ return { background: accent, border: "none", borderRadius: 8, padding: "0 14px", color: "#12161D", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700 }; }
+
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(<App />);
+</script>
+</body>
+</html>
